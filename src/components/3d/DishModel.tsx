@@ -195,7 +195,7 @@ export function DishModel({ progressRef, isLowPerf = false }: DishModelProps) {
   useFrame((state, delta) => {
     const p = progressRef.current;
     const t = state.clock.elapsedTime;
-    const lerpSpeed = Math.min(1, delta * 6.5);
+    const lerpSpeed = Math.min(1, delta * 9.5);
 
     // Subtle pointer parallax blended gently with scroll choreography
     const px = pointer.x * 0.08;

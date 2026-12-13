@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import {
   ContactShadows,
@@ -27,6 +27,18 @@ function clamp01(v: number) {
   return Math.max(0, Math.min(1, v));
 }
 
+function getBeatOpacity(progress: number, start: number, end: number) {
+  const fade = 0.035;
+  if (progress < start - fade || progress > end + fade) return 0;
+  if (progress < start + fade && start > 0) {
+    return clamp01((progress - (start - fade)) / (fade * 2));
+  }
+  if (progress > end - fade && end < 1) {
+    return clamp01((end + fade - progress) / (fade * 2));
+  }
+  return 1;
+}
+
 function DishCameraAndLights({
   progressRef,
   isLowPerf,
@@ -37,13 +49,17 @@ function DishCameraAndLights({
   const { camera } = useThree();
   const keyLightRef = useRef<THREE.SpotLight>(null);
   const rimLightRef = useRef<THREE.PointLight>(null);
-  const targetLook = useRef(new THREE.Vector3(0, 0.1, 0));
+  const targetLook = useRef(new THREE.Vector3(0, 0.05, 0));
+
+  useLayoutEffect(() => {
+    camera.position.set(0, 2.55, 4.85);
+    camera.lookAt(0, 0.05, 0);
+  }, [camera]);
 
   useFrame((_, delta) => {
     const p = progressRef.current;
-    const speed = Math.min(1, delta * 5.2);
+    const speed = Math.min(1, delta * 9.0);
 
-    // Multi-segment cinematic camera choreography across 0..1 scroll progress
     let cx = 0;
     let cy = 2.4;
     let cz = 4.7;
@@ -52,14 +68,12 @@ function DishCameraAndLights({
     let lz = 0;
 
     if (p < 0.15) {
-      // Beat 1: Hero slow push-in
       const t = p / 0.15;
       cx = lerp(0.0, 0.45, t);
       cy = lerp(2.55, 2.05, t);
       cz = lerp(4.85, 4.1, t);
       ly = lerp(0.05, 0.12, t);
     } else if (p < 0.4) {
-      // Beat 2: Move closer & slightly lower to reveal separating ingredients
       const t = (p - 0.15) / 0.25;
       cx = lerp(0.45, 2.15, t);
       cy = lerp(2.05, 1.55, t);
@@ -67,7 +81,6 @@ function DishCameraAndLights({
       lx = lerp(0, 0.15, t);
       ly = lerp(0.12, 0.55, t);
     } else if (p < 0.65) {
-      // Beat 3: Orbit gracefully around the exploded 3D constellation
       const t = (p - 0.4) / 0.25;
       const angle = lerp(0.62, 2.85, t);
       const radius = lerp(3.75, 4.05, Math.sin(t * Math.PI));
@@ -77,7 +90,6 @@ function DishCameraAndLights({
       lx = lerp(0.15, -0.1, t);
       ly = lerp(0.55, 0.82, Math.sin(t * Math.PI * 0.8));
     } else if (p < 0.85) {
-      // Beat 4: Plating focus sweeping back to front-left 45deg elevation
       const t = (p - 0.65) / 0.2;
       const angle = lerp(2.85, 5.45, t);
       const radius = lerp(3.9, 3.65, t);
@@ -87,7 +99,6 @@ function DishCameraAndLights({
       lx = lerp(-0.1, 0, t);
       ly = lerp(0.75, 0.22, t);
     } else {
-      // Beat 5: Final elegant orbit settling into warm hero composition
       const t = (p - 0.85) / 0.15;
       const angle = lerp(5.45, Math.PI * 2, t);
       const radius = lerp(3.65, 4.15, t);
@@ -106,7 +117,6 @@ function DishCameraAndLights({
     targetLook.current.z = lerp(targetLook.current.z, lz, speed);
     camera.lookAt(targetLook.current);
 
-    // Warm atmospheric lighting intensification toward Beat 5
     if (keyLightRef.current) {
       const targetIntensity = p > 0.8 ? lerp(48, 64, clamp01((p - 0.8) / 0.2)) : 48;
       keyLightRef.current.intensity = lerp(keyLightRef.current.intensity, targetIntensity, speed);
@@ -135,18 +145,15 @@ function DishCameraAndLights({
         shadow-mapSize-height={isLowPerf ? 512 : 1024}
         shadow-bias={-0.0002}
       />
-      {/* Warm Champagne Rim Light */}
       <pointLight
         ref={rimLightRef}
         position={[-3.2, 2.6, -2.6]}
         intensity={9}
         color="#c6a46a"
       />
-      {/* Subtle Under-glow for exploded ingredients */}
       <pointLight position={[0, -1.2, 1.5]} intensity={3.5} color="#8e7250" />
 
-      {/* Custom Studio Reflection Environment */}
-      <Environment resolution={isLowPerf ? 128 : 256}>
+      <Environment resolution={128}>
         <Lightformer
           form="ring"
           intensity={2.4}
@@ -173,9 +180,8 @@ function DishCameraAndLights({
         />
       </Environment>
 
-      {/* Subtle candlelit atmospheric motes */}
       <Sparkles
-        count={isLowPerf ? 18 : 42}
+        count={isLowPerf ? 16 : 36}
         scale={[5.5, 3.8, 5.5]}
         size={1.4}
         speed={0.22}
@@ -185,6 +191,8 @@ function DishCameraAndLights({
 
       {!isLowPerf && (
         <ContactShadows
+          frames={1}
+          resolution={256}
           position={[0, -0.45, 0]}
           opacity={0.55}
           scale={7}
@@ -200,17 +208,23 @@ function DishCameraAndLights({
 export function SignatureDishExperience() {
   const containerRef = useRef<HTMLDivElement>(null);
   const progressRef = useRef<number>(0);
-  const [scrollProgress, setScrollProgress] = useState(0);
+
+  const beatRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const scrollHintRef = useRef<HTMLDivElement>(null);
+
+  const [mounted, setMounted] = useState(false);
+  const [canvasReady, setCanvasReady] = useState(false);
+  const [activeBeat, setActiveBeat] = useState(0);
   const [isMobile, setIsMobile] = useState(false);
   const [dpr, setDpr] = useState<number>(1.5);
   const [webglSupported, setWebglSupported] = useState(true);
 
   useEffect(() => {
+    setMounted(true);
     const check = () => setIsMobile(window.innerWidth < 768);
     check();
     window.addEventListener("resize", check);
 
-    // Check WebGL availability cleanly
     try {
       const canvas = document.createElement("canvas");
       const gl =
@@ -228,7 +242,41 @@ export function SignatureDishExperience() {
   useEffect(() => {
     if (!containerRef.current) return;
 
-    let lastStateUpdate = 0;
+    const beatRanges: [number, number][] = [
+      [0, 0.15],
+      [0.16, 0.39],
+      [0.41, 0.64],
+      [0.66, 0.84],
+      [0.86, 1.0],
+    ];
+
+    const applyProgressToDOM = (p: number) => {
+      beatRanges.forEach(([start, end], idx) => {
+        const el = beatRefs.current[idx];
+        if (!el) return;
+        const op = getBeatOpacity(p, start, end);
+        const shift = idx === 0 ? 18 : idx === 4 ? 22 : 26;
+        el.style.opacity = String(op);
+        el.style.transform = `translate3d(0, ${(1 - op) * shift}px, 0)`;
+        el.style.pointerEvents = op > 0.4 ? "auto" : "none";
+      });
+
+      if (scrollHintRef.current) {
+        scrollHintRef.current.style.opacity = p < 0.06 ? "1" : "0";
+      }
+
+      const nextIdx = STORY_BEATS.findIndex((beat, i) =>
+        i === STORY_BEATS.length - 1
+          ? p >= beat.range[0]
+          : p >= beat.range[0] && p < beat.range[1]
+      );
+      if (nextIdx !== -1) {
+        setActiveBeat((prev) => (prev === nextIdx ? prev : nextIdx));
+      }
+    };
+
+    applyProgressToDOM(0);
+
     const trigger = ScrollTrigger.create({
       trigger: containerRef.current,
       start: "top top",
@@ -236,12 +284,7 @@ export function SignatureDishExperience() {
       scrub: true,
       onUpdate: (self) => {
         progressRef.current = self.progress;
-        // Throttle React overlay re-renders to ~30fps while Three.js reads progressRef at 60-120fps
-        const now = performance.now();
-        if (now - lastStateUpdate > 28 || self.progress === 0 || self.progress === 1) {
-          lastStateUpdate = now;
-          setScrollProgress(self.progress);
-        }
+        applyProgressToDOM(self.progress);
       },
     });
 
@@ -251,10 +294,7 @@ export function SignatureDishExperience() {
   }, []);
 
   const scrollToSection = (id: string) => {
-    const el = document.getElementById(id);
-    if (el) {
-      el.scrollIntoView({ behavior: "smooth" });
-    }
+    document.getElementById(id)?.scrollIntoView({ behavior: "smooth" });
   };
 
   const scrollToBeat = (fraction: number) => {
@@ -266,19 +306,6 @@ export function SignatureDishExperience() {
       top: docTop + scrollable * fraction,
       behavior: "smooth",
     });
-  };
-
-  // Compute opacity/transform for each of the 5 storytelling beats
-  const getBeatOpacity = (start: number, end: number) => {
-    const fade = 0.035;
-    if (scrollProgress < start - fade || scrollProgress > end + fade) return 0;
-    if (scrollProgress < start + fade && start > 0) {
-      return clamp01((scrollProgress - (start - fade)) / (fade * 2));
-    }
-    if (scrollProgress > end - fade && end < 1) {
-      return clamp01((end + fade - scrollProgress) / (fade * 2));
-    }
-    return 1;
   };
 
   return (
@@ -295,34 +322,46 @@ export function SignatureDishExperience() {
           className="pointer-events-none absolute inset-0 z-0"
           style={{
             background:
-              "radial-gradient(circle at 50% 48%, rgba(198,164,106,0.13) 0%, rgba(28,24,19,0.45) 38%, rgba(11,10,8,0.98) 78%)",
+              "radial-gradient(circle at 50% 48%, rgba(198,164,106,0.14) 0%, rgba(28,24,19,0.45) 38%, rgba(11,10,8,0.98) 78%)",
           }}
         />
 
-        {/* 3D Canvas or Graceful Fallback */}
-        <div className="absolute inset-0 z-10">
-          {webglSupported ? (
+        {/* 3D Canvas (cross-fades smoothly in once WebGL frame is ready) */}
+        <div
+          className={`absolute inset-0 z-10 transition-opacity duration-500 ease-out ${
+            canvasReady || !webglSupported ? "opacity-100" : "opacity-0"
+          }`}
+        >
+          {mounted && webglSupported ? (
             <Canvas
               shadows={!isMobile}
               dpr={isMobile ? [1, 1.35] : [1, dpr]}
-              camera={{ position: [0, 2.55, 4.85], fov: isMobile ? 44 : 36, near: 0.1, far: 40 }}
+              camera={{
+                position: [0, 2.55, 4.85],
+                fov: isMobile ? 44 : 36,
+                near: 0.1,
+                far: 40,
+              }}
               gl={{
                 antialias: true,
                 powerPreference: "high-performance",
                 toneMapping: THREE.ACESFilmicToneMapping,
                 toneMappingExposure: 1.08,
               }}
+              onCreated={() => {
+                requestAnimationFrame(() => setCanvasReady(true));
+              }}
             >
               <PerformanceMonitor
                 onDecline={() => setDpr(1)}
-                onIncline={() => setDpr(1.75)}
+                onIncline={() => setDpr(1.65)}
               />
               <fog attach="fog" args={["#0b0a08", 7, 16]} />
               <DishCameraAndLights progressRef={progressRef} isLowPerf={isMobile} />
               <DishModel progressRef={progressRef} isLowPerf={isMobile} />
             </Canvas>
-          ) : (
-            <div className="relative h-full w-full flex items-center justify-center">
+          ) : !webglSupported ? (
+            <div className="relative flex h-full w-full items-center justify-center">
               <Image
                 src="/images/dish-main.jpg"
                 alt="Maison Étoile Signature Dish"
@@ -332,219 +371,183 @@ export function SignatureDishExperience() {
               />
               <div className="absolute inset-0 bg-gradient-to-t from-[#0B0A08] via-[#0B0A08]/40 to-[#0B0A08]" />
             </div>
-          )}
+          ) : null}
         </div>
 
         {/* Vignette for editorial contrast */}
         <div className="pointer-events-none absolute inset-0 z-20 bg-gradient-to-b from-[#0B0A08]/75 via-transparent to-[#0B0A08]/85" />
 
-        {/* Storytelling Overlays Synchronized to Scroll Progress */}
+        {/* Storytelling Overlays Synchronized Directly via DOM Refs */}
         <div className="pointer-events-none absolute inset-0 z-30 mx-auto max-w-7xl px-6 md:px-12">
           {/* BEAT 1: HERO / INTRO (0 - 15%) */}
-          {(() => {
-            const beat = STORY_BEATS[0];
-            const op = getBeatOpacity(0, 0.15);
-            return (
-              <div
-                style={{
-                  opacity: op,
-                  transform: `translateY(${(1 - op) * 20}px)`,
-                  pointerEvents: op > 0.4 ? "auto" : "none",
-                }}
-                className="absolute inset-0 flex flex-col items-center justify-between py-24 md:py-28 text-center transition-opacity duration-150"
-              >
-                <div className="mt-4 md:mt-6">
-                  <p className="mb-4 text-[10px] md:text-xs font-medium tracking-[0.34em] text-[#C6A46A] uppercase">
-                    {beat.label}
-                  </p>
-                  <h1 className="font-serif text-5xl sm:text-7xl md:text-8xl lg:text-[7.2rem] font-light tracking-[-0.02em] leading-[0.95] text-[#F5F0E8]">
-                    {beat.headline}
-                  </h1>
-                </div>
+          <div
+            ref={(el) => {
+              beatRefs.current[0] = el;
+            }}
+            style={{ opacity: 1, transform: "translate3d(0, 0px, 0)", pointerEvents: "auto" }}
+            className="absolute inset-0 flex flex-col items-center justify-between py-24 md:py-28 text-center will-change-transform"
+          >
+            <div className="mt-4 md:mt-6">
+              <p className="mb-4 text-[10px] md:text-xs font-medium tracking-[0.34em] text-[#C6A46A] uppercase">
+                {STORY_BEATS[0].label}
+              </p>
+              <h1 className="font-serif text-5xl sm:text-7xl md:text-8xl lg:text-[7.2rem] font-light tracking-[-0.02em] leading-[0.95] text-[#F5F0E8]">
+                {STORY_BEATS[0].headline}
+              </h1>
+            </div>
 
-                <div className="max-w-xl space-y-5">
-                  <p className="font-serif text-xl sm:text-2xl md:text-3xl italic text-[#E9D6B5]">
-                    {beat.subtitle}
-                  </p>
-                  <p className="text-xs sm:text-sm tracking-[0.14em] uppercase text-[#B8AA96]">
-                    {beat.supporting}
-                  </p>
+            <div className="max-w-xl space-y-5">
+              <p className="font-serif text-xl sm:text-2xl md:text-3xl italic text-[#E9D6B5]">
+                {STORY_BEATS[0].subtitle}
+              </p>
+              <p className="text-xs sm:text-sm tracking-[0.14em] uppercase text-[#B8AA96]">
+                {STORY_BEATS[0].supporting}
+              </p>
 
-                  <div className="flex flex-wrap items-center justify-center gap-4 pt-2">
-                    <button
-                      onClick={() => scrollToBeat(0.24)}
-                      className="group inline-flex items-center gap-2.5 bg-[#C6A46A] px-7 py-3.5 text-xs font-medium tracking-[0.2em] uppercase text-[#0B0A08] transition-all duration-300 hover:bg-[#E9D6B5]"
-                    >
-                      Discover the Experience
-                      <ArrowDown className="h-3.5 w-3.5 transition-transform duration-300 group-hover:translate-y-0.5" />
-                    </button>
-                    <button
-                      onClick={() => scrollToSection("reservations")}
-                      className="border border-[#C6A46A]/65 bg-[#0B0A08]/45 px-7 py-3.5 text-xs font-medium tracking-[0.2em] uppercase text-[#F5F0E8] backdrop-blur-sm transition-all duration-300 hover:border-[#C6A46A] hover:bg-[#C6A46A]/15"
-                    >
-                      Reserve a Table
-                    </button>
-                  </div>
-                </div>
+              <div className="flex flex-wrap items-center justify-center gap-4 pt-2">
+                <button
+                  onClick={() => scrollToBeat(0.24)}
+                  className="group inline-flex items-center gap-2.5 bg-[#C6A46A] px-7 py-3.5 text-xs font-medium tracking-[0.2em] uppercase text-[#0B0A08] transition-all duration-300 hover:bg-[#E9D6B5]"
+                >
+                  Discover the Experience
+                  <ArrowDown className="h-3.5 w-3.5 transition-transform duration-300 group-hover:translate-y-0.5" />
+                </button>
+                <button
+                  onClick={() => scrollToSection("reservations")}
+                  className="border border-[#C6A46A]/65 bg-[#0B0A08]/45 px-7 py-3.5 text-xs font-medium tracking-[0.2em] uppercase text-[#F5F0E8] backdrop-blur-sm transition-all duration-300 hover:border-[#C6A46A] hover:bg-[#C6A46A]/15"
+                >
+                  Reserve a Table
+                </button>
               </div>
-            );
-          })()}
+            </div>
+          </div>
 
           {/* BEAT 2: THE ART OF INGREDIENTS (15 - 40%) */}
-          {(() => {
-            const beat = STORY_BEATS[1];
-            const op = getBeatOpacity(0.16, 0.39);
-            return (
-              <div
-                style={{
-                  opacity: op,
-                  transform: `translateY(${(1 - op) * 28}px)`,
-                }}
-                className="absolute inset-0 flex items-center"
-              >
-                <div className="max-w-md md:max-w-lg rounded-sm bg-gradient-to-r from-[#0B0A08]/85 via-[#0B0A08]/60 to-transparent p-6 md:p-8 backdrop-blur-[2px]">
-                  <div className="mb-4 flex items-center gap-3">
-                    <span className="h-px w-8 bg-[#C6A46A]" />
-                    <span className="text-[11px] font-medium tracking-[0.28em] text-[#C6A46A] uppercase">
-                      {beat.label}
-                    </span>
-                  </div>
-                  <h2 className="font-serif text-3xl sm:text-5xl md:text-6xl font-light leading-[1.06] tracking-[-0.015em] text-[#F5F0E8]">
-                    {beat.headline}
-                  </h2>
-                  <p className="mt-5 text-sm md:text-base leading-relaxed text-[#B8AA96]">
-                    {beat.supporting}
-                  </p>
-                  <div className="mt-6 flex flex-wrap gap-2 text-[10px] tracking-[0.2em] uppercase text-[#E9D6B5]/85">
-                    <span className="border border-[#C6A46A]/30 px-3 py-1">Hokkaido Scallop</span>
-                    <span className="border border-[#C6A46A]/30 px-3 py-1">Périgord Truffle</span>
-                    <span className="border border-[#C6A46A]/30 px-3 py-1">Oscietra Caviar</span>
-                  </div>
-                </div>
+          <div
+            ref={(el) => {
+              beatRefs.current[1] = el;
+            }}
+            style={{ opacity: 0, transform: "translate3d(0, 26px, 0)" }}
+            className="absolute inset-0 flex items-center will-change-transform"
+          >
+            <div className="max-w-md md:max-w-lg rounded-sm bg-gradient-to-r from-[#0B0A08]/85 via-[#0B0A08]/60 to-transparent p-6 md:p-8 backdrop-blur-[2px]">
+              <div className="mb-4 flex items-center gap-3">
+                <span className="h-px w-8 bg-[#C6A46A]" />
+                <span className="text-[11px] font-medium tracking-[0.28em] text-[#C6A46A] uppercase">
+                  {STORY_BEATS[1].label}
+                </span>
               </div>
-            );
-          })()}
+              <h2 className="font-serif text-3xl sm:text-5xl md:text-6xl font-light leading-[1.06] tracking-[-0.015em] text-[#F5F0E8]">
+                {STORY_BEATS[1].headline}
+              </h2>
+              <p className="mt-5 text-sm md:text-base leading-relaxed text-[#B8AA96]">
+                {STORY_BEATS[1].supporting}
+              </p>
+              <div className="mt-6 flex flex-wrap gap-2 text-[10px] tracking-[0.2em] uppercase text-[#E9D6B5]/85">
+                <span className="border border-[#C6A46A]/30 px-3 py-1">Hokkaido Scallop</span>
+                <span className="border border-[#C6A46A]/30 px-3 py-1">Périgord Truffle</span>
+                <span className="border border-[#C6A46A]/30 px-3 py-1">Oscietra Caviar</span>
+              </div>
+            </div>
+          </div>
 
           {/* BEAT 3: THE CULINARY CRAFT (40 - 65%) */}
-          {(() => {
-            const beat = STORY_BEATS[2];
-            const op = getBeatOpacity(0.41, 0.64);
-            return (
-              <div
-                style={{
-                  opacity: op,
-                  transform: `translateY(${(1 - op) * 28}px)`,
-                }}
-                className="absolute inset-0 flex items-center justify-end"
-              >
-                <div className="max-w-md md:max-w-lg rounded-sm bg-gradient-to-l from-[#0B0A08]/88 via-[#0B0A08]/65 to-transparent p-6 md:p-8 backdrop-blur-[2px]">
-                  <div className="mb-4 flex items-center gap-3">
-                    <span className="h-px w-8 bg-[#C6A46A]" />
-                    <span className="text-[11px] font-medium tracking-[0.28em] text-[#C6A46A] uppercase">
-                      {beat.label}
-                    </span>
-                  </div>
-                  <h2 className="font-serif text-3xl sm:text-5xl md:text-6xl font-light leading-[1.06] tracking-[-0.015em] text-[#F5F0E8]">
-                    {beat.headline}
-                  </h2>
-                  <ul className="mt-6 space-y-3.5 border-l border-[#C6A46A]/40 pl-5">
-                    {beat.points?.map((point, idx) => (
-                      <li
-                        key={idx}
-                        className="text-sm md:text-base leading-relaxed text-[#E9D6B5]/90"
-                      >
-                        {point}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
+          <div
+            ref={(el) => {
+              beatRefs.current[2] = el;
+            }}
+            style={{ opacity: 0, transform: "translate3d(0, 26px, 0)" }}
+            className="absolute inset-0 flex items-center justify-end will-change-transform"
+          >
+            <div className="max-w-md md:max-w-lg rounded-sm bg-gradient-to-l from-[#0B0A08]/88 via-[#0B0A08]/65 to-transparent p-6 md:p-8 backdrop-blur-[2px]">
+              <div className="mb-4 flex items-center gap-3">
+                <span className="h-px w-8 bg-[#C6A46A]" />
+                <span className="text-[11px] font-medium tracking-[0.28em] text-[#C6A46A] uppercase">
+                  {STORY_BEATS[2].label}
+                </span>
               </div>
-            );
-          })()}
+              <h2 className="font-serif text-3xl sm:text-5xl md:text-6xl font-light leading-[1.06] tracking-[-0.015em] text-[#F5F0E8]">
+                {STORY_BEATS[2].headline}
+              </h2>
+              <ul className="mt-6 space-y-3.5 border-l border-[#C6A46A]/40 pl-5">
+                {STORY_BEATS[2].points?.map((point, idx) => (
+                  <li
+                    key={idx}
+                    className="text-sm md:text-base leading-relaxed text-[#E9D6B5]/90"
+                  >
+                    {point}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
 
           {/* BEAT 4: THE ART OF PRESENTATION (65 - 85%) */}
-          {(() => {
-            const beat = STORY_BEATS[3];
-            const op = getBeatOpacity(0.66, 0.84);
-            return (
-              <div
-                style={{
-                  opacity: op,
-                  transform: `translateY(${(1 - op) * 28}px)`,
-                }}
-                className="absolute inset-0 flex items-end pb-20 md:items-center md:pb-0"
-              >
-                <div className="max-w-md md:max-w-lg rounded-sm bg-gradient-to-r from-[#0B0A08]/88 via-[#0B0A08]/65 to-transparent p-6 md:p-8 backdrop-blur-[2px]">
-                  <div className="mb-4 flex items-center gap-3">
-                    <span className="h-px w-8 bg-[#C6A46A]" />
-                    <span className="text-[11px] font-medium tracking-[0.28em] text-[#C6A46A] uppercase">
-                      {beat.label}
-                    </span>
-                  </div>
-                  <h2 className="font-serif text-3xl sm:text-5xl md:text-6xl font-light leading-[1.06] tracking-[-0.015em] text-[#F5F0E8]">
-                    {beat.headline}
-                  </h2>
-                  <p className="mt-5 text-sm md:text-base leading-relaxed text-[#B8AA96]">
-                    {beat.supporting}
-                  </p>
-                </div>
+          <div
+            ref={(el) => {
+              beatRefs.current[3] = el;
+            }}
+            style={{ opacity: 0, transform: "translate3d(0, 26px, 0)" }}
+            className="absolute inset-0 flex items-end pb-20 md:items-center md:pb-0 will-change-transform"
+          >
+            <div className="max-w-md md:max-w-lg rounded-sm bg-gradient-to-r from-[#0B0A08]/88 via-[#0B0A08]/65 to-transparent p-6 md:p-8 backdrop-blur-[2px]">
+              <div className="mb-4 flex items-center gap-3">
+                <span className="h-px w-8 bg-[#C6A46A]" />
+                <span className="text-[11px] font-medium tracking-[0.28em] text-[#C6A46A] uppercase">
+                  {STORY_BEATS[3].label}
+                </span>
               </div>
-            );
-          })()}
+              <h2 className="font-serif text-3xl sm:text-5xl md:text-6xl font-light leading-[1.06] tracking-[-0.015em] text-[#F5F0E8]">
+                {STORY_BEATS[3].headline}
+              </h2>
+              <p className="mt-5 text-sm md:text-base leading-relaxed text-[#B8AA96]">
+                {STORY_BEATS[3].supporting}
+              </p>
+            </div>
+          </div>
 
           {/* BEAT 5: REASSEMBLY & FINAL HERO (85 - 100%) */}
-          {(() => {
-            const beat = STORY_BEATS[4];
-            const op = getBeatOpacity(0.86, 1.0);
-            return (
-              <div
-                style={{
-                  opacity: op,
-                  transform: `translateY(${(1 - op) * 24}px)`,
-                  pointerEvents: op > 0.4 ? "auto" : "none",
-                }}
-                className="absolute inset-0 flex flex-col items-center justify-end pb-16 md:pb-20 text-center"
-              >
-                <div className="max-w-2xl rounded-sm bg-gradient-to-t from-[#0B0A08]/90 via-[#0B0A08]/65 to-transparent px-6 py-6 backdrop-blur-[2px]">
-                  <p className="mb-3 inline-flex items-center gap-2 text-[11px] font-medium tracking-[0.28em] text-[#C6A46A] uppercase">
-                    <SparklesIcon className="h-3.5 w-3.5" />
-                    {beat.label}
-                  </p>
-                  <h2 className="font-serif text-4xl sm:text-5xl md:text-6xl font-light tracking-[-0.015em] text-[#F5F0E8]">
-                    {beat.headline}
-                  </h2>
-                  <p className="mx-auto mt-3 max-w-lg text-sm md:text-base text-[#B8AA96]">
-                    {beat.supporting}
-                  </p>
-                  <div className="mt-7 flex flex-wrap items-center justify-center gap-4">
-                    <button
-                      onClick={() => scrollToSection("reservations")}
-                      className="bg-[#C6A46A] px-7 py-3.5 text-xs font-medium tracking-[0.2em] uppercase text-[#0B0A08] transition-all duration-300 hover:bg-[#E9D6B5]"
-                    >
-                      Reserve Your Table
-                    </button>
-                    <button
-                      onClick={() => scrollToSection("menu")}
-                      className="border border-[#C6A46A]/65 bg-[#0B0A08]/55 px-7 py-3.5 text-xs font-medium tracking-[0.2em] uppercase text-[#F5F0E8] transition-all duration-300 hover:border-[#C6A46A] hover:bg-[#C6A46A]/15"
-                    >
-                      Explore Our Menu
-                    </button>
-                  </div>
-                </div>
+          <div
+            ref={(el) => {
+              beatRefs.current[4] = el;
+            }}
+            style={{ opacity: 0, transform: "translate3d(0, 22px, 0)" }}
+            className="absolute inset-0 flex flex-col items-center justify-end pb-16 md:pb-20 text-center will-change-transform"
+          >
+            <div className="max-w-2xl rounded-sm bg-gradient-to-t from-[#0B0A08]/90 via-[#0B0A08]/65 to-transparent px-6 py-6 backdrop-blur-[2px]">
+              <p className="mb-3 inline-flex items-center gap-2 text-[11px] font-medium tracking-[0.28em] text-[#C6A46A] uppercase">
+                <SparklesIcon className="h-3.5 w-3.5" />
+                {STORY_BEATS[4].label}
+              </p>
+              <h2 className="font-serif text-4xl sm:text-5xl md:text-6xl font-light tracking-[-0.015em] text-[#F5F0E8]">
+                {STORY_BEATS[4].headline}
+              </h2>
+              <p className="mx-auto mt-3 max-w-lg text-sm md:text-base text-[#B8AA96]">
+                {STORY_BEATS[4].supporting}
+              </p>
+              <div className="mt-7 flex flex-wrap items-center justify-center gap-4">
+                <button
+                  onClick={() => scrollToSection("reservations")}
+                  className="bg-[#C6A46A] px-7 py-3.5 text-xs font-medium tracking-[0.2em] uppercase text-[#0B0A08] transition-all duration-300 hover:bg-[#E9D6B5]"
+                >
+                  Reserve Your Table
+                </button>
+                <button
+                  onClick={() => scrollToSection("menu")}
+                  className="border border-[#C6A46A]/65 bg-[#0B0A08]/55 px-7 py-3.5 text-xs font-medium tracking-[0.2em] uppercase text-[#F5F0E8] transition-all duration-300 hover:border-[#C6A46A] hover:bg-[#C6A46A]/15"
+                >
+                  Explore Our Menu
+                </button>
               </div>
-            );
-          })()}
+            </div>
+          </div>
         </div>
 
         {/* Right-Edge Minimalist 5-Act Culinary Scroll Rail */}
         <div className="absolute right-4 md:right-8 top-1/2 z-30 hidden -translate-y-1/2 sm:flex flex-col items-end gap-4">
           {STORY_BEATS.map((beat, idx) => {
             const mid = (beat.range[0] + beat.range[1]) / 2;
-            const active =
-              scrollProgress >= beat.range[0] &&
-              (idx === STORY_BEATS.length - 1
-                ? scrollProgress <= 1
-                : scrollProgress < beat.range[1]);
+            const active = activeBeat === idx;
             return (
               <button
                 key={beat.id}
@@ -573,7 +576,7 @@ export function SignatureDishExperience() {
 
         {/* Subtle Scroll Indicator at top */}
         <div
-          style={{ opacity: scrollProgress < 0.06 ? 1 : 0 }}
+          ref={scrollHintRef}
           className="pointer-events-none absolute bottom-5 left-1/2 z-30 -translate-x-1/2 transition-opacity duration-500"
         >
           <div className="flex flex-col items-center gap-2">

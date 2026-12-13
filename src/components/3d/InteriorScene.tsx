@@ -5,13 +5,8 @@ import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { getMarbleTextures, getWalnutWoodTextures } from "./proceduralTextures";
 
-interface InteriorSceneProps {
-  isLowPerf?: boolean;
-}
-
 function Candle({ position, index }: { position: [number, number, number]; index: number }) {
   const flameRef = useRef<THREE.Mesh>(null);
-  const lightRef = useRef<THREE.PointLight>(null);
 
   useFrame((state) => {
     const t = state.clock.elapsedTime * 3.8 + index * 1.9;
@@ -19,9 +14,6 @@ function Candle({ position, index }: { position: [number, number, number]; index
     if (flameRef.current) {
       flameRef.current.scale.set(1 + flicker * 0.4, 1 + flicker * 1.1, 1 + flicker * 0.4);
       flameRef.current.rotation.z = flicker * 0.6;
-    }
-    if (lightRef.current) {
-      lightRef.current.intensity = 1.15 + flicker * 0.55;
     }
   });
 
@@ -54,14 +46,6 @@ function Candle({ position, index }: { position: [number, number, number]; index
           side={THREE.DoubleSide}
         />
       </mesh>
-      <pointLight
-        ref={lightRef}
-        position={[0, 0.19, 0]}
-        intensity={1.15}
-        distance={3.2}
-        decay={2}
-        color="#ffb866"
-      />
     </group>
   );
 }
@@ -138,12 +122,10 @@ function DiningTableSet({
   position,
   index,
   marbleTex,
-  isLowPerf,
 }: {
   position: [number, number, number];
   index: number;
   marbleTex: ReturnType<typeof getMarbleTextures>;
-  isLowPerf: boolean;
 }) {
   return (
     <group position={position}>
@@ -194,15 +176,6 @@ function DiningTableSet({
             roughness={0.25}
           />
         </mesh>
-        {!isLowPerf && (
-          <pointLight
-            position={[0, -0.15, 0]}
-            intensity={2.6}
-            distance={5.5}
-            decay={2}
-            color="#ffd199"
-          />
-        )}
       </group>
 
       {/* Tabletop Fine Dining Setting: Charger Plates, Napkins, Wine Glasses, Candle */}
@@ -227,7 +200,7 @@ function DiningTableSet({
   );
 }
 
-export function InteriorScene({ isLowPerf = false }: InteriorSceneProps) {
+export function InteriorScene() {
   const marbleTex = useMemo(() => getMarbleTextures(), []);
   const walnutTex = useMemo(() => getWalnutWoodTextures(), []);
 
@@ -357,10 +330,14 @@ export function InteriorScene({ isLowPerf = false }: InteriorSceneProps) {
           </mesh>
         </group>
 
-        {/* Exterior Warm Sconces */}
-        <pointLight position={[-1.9, 1.2, 0.9]} intensity={3.2} distance={6} color="#ffbe73" />
-        <pointLight position={[1.9, 1.2, 0.9]} intensity={3.2} distance={6} color="#ffbe73" />
+        {/* Shared Exterior Warm Sconce Glow */}
+        <pointLight position={[0, 1.8, 1.4]} intensity={5.5} distance={9} color="#ffbe73" />
       </group>
+
+      {/* Consolidated Warm Salon Chandelier Lighting (fast shader compile & 60fps) */}
+      <pointLight position={[-2.6, 2.35, 2.4]} intensity={6.5} distance={10} decay={2} color="#ffca85" />
+      <pointLight position={[2.6, 2.35, -1.2]} intensity={6.5} distance={10} decay={2} color="#ffca85" />
+      <pointLight position={[-2.4, 2.35, -4.4]} intensity={5.5} distance={10} decay={2} color="#ffca85" />
 
       {/* SIX MARBLE DINING TABLE SETTINGS */}
       {tablePositions.map((pos, idx) => (
@@ -369,7 +346,6 @@ export function InteriorScene({ isLowPerf = false }: InteriorSceneProps) {
           position={pos}
           index={idx}
           marbleTex={marbleTex}
-          isLowPerf={isLowPerf}
         />
       ))}
 
@@ -414,9 +390,7 @@ export function InteriorScene({ isLowPerf = false }: InteriorSceneProps) {
         ))}
 
         {/* Warm Open Kitchen Pass Area Lighting */}
-        <pointLight position={[0, 2.35, 0.2]} intensity={12} distance={10} color="#ffc478" />
-        <pointLight position={[-2.2, 2.2, -0.6]} intensity={7} distance={8} color="#ffae5c" />
-        <pointLight position={[2.2, 2.2, -0.6]} intensity={7} distance={8} color="#ffae5c" />
+        <pointLight position={[0, 2.35, 0.2]} intensity={14} distance={12} color="#ffc478" />
 
         {/* Backlit Wine Alcove Niches Left & Right of the Kitchen */}
         {[-5.4, 5.4].map((xWine, wIdx) => (

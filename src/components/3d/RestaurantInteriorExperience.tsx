@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Environment, Lightformer, Sparkles } from "@react-three/drei";
 import * as THREE from "three";
@@ -23,11 +23,16 @@ function InteriorCameraRig({
   isLowPerf: boolean;
 }) {
   const { camera } = useThree();
-  const targetLook = useRef(new THREE.Vector3(0, 1.5, 0));
+  const targetLook = useRef(new THREE.Vector3(0, 1.65, 2.0));
+
+  useLayoutEffect(() => {
+    camera.position.set(0, 1.75, 10.8);
+    camera.lookAt(0, 1.65, 2.0);
+  }, [camera]);
 
   useFrame((_, delta) => {
     const p = progressRef.current;
-    const speed = Math.min(1, delta * 5.0);
+    const speed = Math.min(1, delta * 8.5);
 
     let cx = 0;
     let cy = 1.68;
@@ -37,7 +42,6 @@ function InteriorCameraRig({
     let lz = -2;
 
     if (p < 0.25) {
-      // Phase 1: Outside entrance -> glide smoothly through parted bronze & glass doors
       const t = p / 0.25;
       cx = lerp(0.0, 0.25, t);
       cy = lerp(1.75, 1.62, t);
@@ -46,7 +50,6 @@ function InteriorCameraRig({
       ly = lerp(1.65, 1.35, t);
       lz = lerp(2.0, -2.5, t);
     } else if (p < 0.6) {
-      // Phase 2: Travel down central aisle passing candlelit marble tables
       const t = (p - 0.25) / 0.35;
       cx = lerp(0.25, -1.25, t);
       cy = lerp(1.62, 1.32, t);
@@ -55,7 +58,6 @@ function InteriorCameraRig({
       ly = lerp(1.35, 0.98, t);
       lz = lerp(-2.5, -0.8, t);
     } else if (p < 0.82) {
-      // Phase 3: Intimate focus on candlelit table, crystal glassware, then pan toward open kitchen
       const t = (p - 0.6) / 0.22;
       cx = lerp(-1.25, 0.1, t);
       cy = lerp(1.32, 1.95, t);
@@ -64,7 +66,6 @@ function InteriorCameraRig({
       ly = lerp(0.98, 1.55, t);
       lz = lerp(-0.8, -8.5, t);
     } else {
-      // Phase 4: Wide cinematic reveal of the entire dining room & warm open kitchen
       const t = (p - 0.82) / 0.18;
       cx = lerp(0.1, 0.0, t);
       cy = lerp(1.95, 2.55, t);
@@ -88,7 +89,7 @@ function InteriorCameraRig({
     <>
       <ambientLight intensity={0.35} color="#f5dec0" />
       <directionalLight position={[0, 4.5, 8]} intensity={0.65} color="#ffdfb8" />
-      <Environment resolution={isLowPerf ? 64 : 128}>
+      <Environment resolution={64}>
         <Lightformer
           form="rect"
           intensity={1.3}
@@ -99,7 +100,7 @@ function InteriorCameraRig({
         />
       </Environment>
       <Sparkles
-        count={isLowPerf ? 12 : 30}
+        count={isLowPerf ? 10 : 24}
         scale={[12, 4, 16]}
         size={1.2}
         speed={0.14}
@@ -110,10 +111,22 @@ function InteriorCameraRig({
   );
 }
 
+const CHAPTER_LABELS = [
+  "THE ARRIVAL — PLACE VENDÔME",
+  "THE MAIN SALON",
+  "CANDLELIT INTIMACY",
+  "THE OPEN HEARTH & DINING ROOM",
+];
+
 export function RestaurantInteriorExperience() {
   const containerRef = useRef<HTMLDivElement>(null);
   const progressRef = useRef(0);
-  const [progress, setProgress] = useState(0);
+  const progressBarRef = useRef<HTMLDivElement>(null);
+  const percentRef = useRef<HTMLSpanElement>(null);
+
+  const [chapterIdx, setChapterIdx] = useState(0);
+  const [shouldMountCanvas, setShouldMountCanvas] = useState(false);
+  const [canvasReady, setCanvasReady] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
   const [webglSupported, setWebglSupported] = useState(true);
 
@@ -136,34 +149,47 @@ export function RestaurantInteriorExperience() {
     return () => window.removeEventListener("resize", check);
   }, []);
 
+  // Defer mounting the second WebGL context until user scrolls near this section
   useEffect(() => {
     if (!containerRef.current) return;
-    let last = 0;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setShouldMountCanvas(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: "1200px 0px" }
+    );
+    observer.observe(containerRef.current);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (!containerRef.current) return;
+
     const trigger = ScrollTrigger.create({
       trigger: containerRef.current,
       start: "top top",
       end: "bottom bottom",
       scrub: true,
       onUpdate: (self) => {
-        progressRef.current = self.progress;
-        const now = performance.now();
-        if (now - last > 30 || self.progress === 0 || self.progress === 1) {
-          last = now;
-          setProgress(self.progress);
+        const p = self.progress;
+        progressRef.current = p;
+
+        if (progressBarRef.current) {
+          progressBarRef.current.style.width = `${Math.max(6, p * 100)}%`;
         }
+        if (percentRef.current) {
+          percentRef.current.textContent = `ARCHITECTURAL WALKTHROUGH — ${Math.round(p * 100)}%`;
+        }
+
+        const nextIdx = p < 0.25 ? 0 : p < 0.6 ? 1 : p < 0.82 ? 2 : 3;
+        setChapterIdx((prev) => (prev === nextIdx ? prev : nextIdx));
       },
     });
     return () => trigger.kill();
   }, []);
-
-  const chapterLabel =
-    progress < 0.25
-      ? "THE ARRIVAL — PLACE VENDÔME"
-      : progress < 0.6
-      ? "THE MAIN SALON"
-      : progress < 0.82
-      ? "CANDLELIT INTIMACY"
-      : "THE OPEN HEARTH & DINING ROOM";
 
   return (
     <section
@@ -173,30 +199,46 @@ export function RestaurantInteriorExperience() {
       aria-label="3D Architectural Restaurant Interior Walkthrough"
     >
       <div className="sticky top-0 h-screen w-full overflow-hidden">
-        {webglSupported ? (
-          <Canvas
-            shadows={!isMobile}
-            dpr={isMobile ? [1, 1.25] : [1, 1.65]}
-            camera={{ position: [0, 1.75, 10.8], fov: isMobile ? 54 : 46, near: 0.1, far: 45 }}
-            gl={{
-              antialias: true,
-              powerPreference: "high-performance",
-              toneMapping: THREE.ACESFilmicToneMapping,
-              toneMappingExposure: 1.15,
-            }}
+        {/* Atmospheric fallback backdrop while interior WebGL cross-fades in */}
+        <div className="absolute inset-0">
+          <Image
+            src="/images/interior-dining.jpg"
+            alt="Maison Étoile Dining Room Interior"
+            fill
+            sizes="100vw"
+            className="object-cover opacity-55"
+          />
+        </div>
+
+        {shouldMountCanvas && webglSupported && (
+          <div
+            className={`absolute inset-0 transition-opacity duration-700 ${
+              canvasReady ? "opacity-100" : "opacity-0"
+            }`}
           >
-            <fog attach="fog" args={["#0b0a08", 8, 24]} />
-            <InteriorCameraRig progressRef={progressRef} isLowPerf={isMobile} />
-            <InteriorScene isLowPerf={isMobile} />
-          </Canvas>
-        ) : (
-          <div className="relative h-full w-full">
-            <Image
-              src="/images/interior-dining.jpg"
-              alt="Maison Étoile Dining Room Interior"
-              fill
-              className="object-cover"
-            />
+            <Canvas
+              shadows={false}
+              dpr={isMobile ? [1, 1.25] : [1, 1.55]}
+              camera={{
+                position: [0, 1.75, 10.8],
+                fov: isMobile ? 54 : 46,
+                near: 0.1,
+                far: 45,
+              }}
+              gl={{
+                antialias: true,
+                powerPreference: "high-performance",
+                toneMapping: THREE.ACESFilmicToneMapping,
+                toneMappingExposure: 1.15,
+              }}
+              onCreated={() => {
+                requestAnimationFrame(() => setCanvasReady(true));
+              }}
+            >
+              <fog attach="fog" args={["#0b0a08", 8, 24]} />
+              <InteriorCameraRig progressRef={progressRef} isLowPerf={isMobile} />
+              <InteriorScene />
+            </Canvas>
           </div>
         )}
 
@@ -209,11 +251,14 @@ export function RestaurantInteriorExperience() {
             <div className="flex items-center gap-3">
               <span className="h-px w-8 bg-[#C6A46A]" />
               <span className="text-[11px] font-medium tracking-[0.28em] uppercase text-[#C6A46A]">
-                {chapterLabel}
+                {CHAPTER_LABELS[chapterIdx]}
               </span>
             </div>
-            <span className="hidden sm:inline-block text-[10px] tracking-[0.26em] uppercase text-[#B8AA96]">
-              ARCHITECTURAL WALKTHROUGH — {Math.round(progress * 100)}%
+            <span
+              ref={percentRef}
+              className="hidden sm:inline-block text-[10px] tracking-[0.26em] uppercase text-[#B8AA96]"
+            >
+              ARCHITECTURAL WALKTHROUGH — 0%
             </span>
           </div>
 
@@ -226,11 +271,11 @@ export function RestaurantInteriorExperience() {
               hospitality create the perfect setting for life&apos;s most memorable
               moments.
             </p>
-            {/* Subtle progress bar */}
             <div className="mt-7 h-px w-56 bg-[#B8AA96]/25 overflow-hidden">
               <div
-                className="h-full bg-[#C6A46A] transition-all duration-100"
-                style={{ width: `${Math.max(6, progress * 100)}%` }}
+                ref={progressBarRef}
+                className="h-full bg-[#C6A46A]"
+                style={{ width: "6%" }}
               />
             </div>
           </div>
